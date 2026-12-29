@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using OpenAI;
 using OpsPilot.AI.Conversations;
 using OpsPilot.AI.Analysis;
+using Microsoft.Extensions.Logging;
+using OpsPilot.AI.Middleware;
 
 namespace OpsPilot.AI.Providers;
 
@@ -38,10 +40,15 @@ public static class AiServiceCollectionExtensions
             });
 
         IChatClient chatClient = openAIClient
-            .GetChatClient(model)
-            .AsIChatClient();
+    .GetChatClient(model)
+    .AsIChatClient();
 
-        services.AddChatClient(chatClient);
+services.AddChatClient(chatClient)
+    .Use((innerClient, serviceProvider) =>
+        new AiTelemetryChatClient(
+            innerClient,
+            serviceProvider.GetRequiredService<
+                ILogger<AiTelemetryChatClient>>()));
         services.AddSingleton<
     IConversationStore,
     InMemoryConversationStore>();
