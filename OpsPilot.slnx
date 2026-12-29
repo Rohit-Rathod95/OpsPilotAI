@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpsPilot.AI/OpsPilot.AI.csproj" />
+    <Project Path="src/OpsPilot.API/OpsPilot.API.csproj" />
+  </Folder>
+</Solution>
