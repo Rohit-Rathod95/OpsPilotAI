@@ -8,6 +8,7 @@ using OpsPilot.AI.Analysis;
 using Microsoft.Extensions.Logging;
 using OpsPilot.AI.Middleware;
 
+
 namespace OpsPilot.AI.Providers;
 
 public static class AiServiceCollectionExtensions
@@ -43,18 +44,24 @@ public static class AiServiceCollectionExtensions
     .GetChatClient(model)
     .AsIChatClient();
 
+var timeoutSeconds =
+    configuration.GetValue<int>(
+        "AI:TimeoutSeconds", 30);
+
 services.AddChatClient(chatClient)
     .Use((innerClient, serviceProvider) =>
         new AiTelemetryChatClient(
             innerClient,
             serviceProvider.GetRequiredService<
-                ILogger<AiTelemetryChatClient>>()));
-        services.AddSingleton<
-    IConversationStore,
-    InMemoryConversationStore>();
+                ILogger<AiTelemetryChatClient>>()))
+    .Use((innerClient, _) =>
+        new AiResilienceChatClient(
+            innerClient,
+            TimeSpan.FromSeconds(timeoutSeconds)));
 
 services.AddScoped<ConversationService>();
 services.AddScoped<IncidentAnalysisService>();
+services.AddSingleton<IConversationStore, InMemoryConversationStore>();
 
         return services;
     }

@@ -1,6 +1,6 @@
 using OpsPilot.AI.Providers;
 
-
+using OpsPilot.API.ExceptionHandling;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,8 +11,14 @@ builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddOpsPilotAI(builder.Configuration);
+builder.Services.AddExceptionHandler<
+    GlobalExceptionHandler>();
+
+builder.Services.AddProblemDetails();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

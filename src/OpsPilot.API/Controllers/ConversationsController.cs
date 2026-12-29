@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using OpsPilot.AI.Conversations;
 using OpsPilot.API.Contracts.AI;
 using System.Text.Json;
+using OpsPilot.AI.Exceptions;
+using OpsPilot.API.Streaming;
 
 namespace OpsPilot.API.Controllers;
 
@@ -153,5 +155,18 @@ public async Task StreamChat(
         // Client disconnected.
         // No additional response is necessary.
     }
+    catch (AiProviderException ex)
+    when (Response.HasStarted)
+{
+    await SseWriter.WriteAsync(
+        Response,
+        "error",
+        new
+        {
+            code = ex.Error.ToString(),
+            message = ex.Message
+        },
+        cancellationToken);
+}
 }
 }

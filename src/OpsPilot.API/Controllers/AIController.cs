@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.AI;
 using OpsPilot.API.Contracts.AI;
 using System.Text.Json;
+using OpsPilot.AI.Exceptions;
+using OpsPilot.API.Streaming;
 
 namespace OpsPilot.API.Controllers;
 
