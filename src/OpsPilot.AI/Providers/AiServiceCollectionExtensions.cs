@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenAI;
 using OpsPilot.AI.Conversations;
+using OpsPilot.AI.Analysis;
 
 namespace OpsPilot.AI.Providers;
 
@@ -46,6 +47,7 @@ public static class AiServiceCollectionExtensions
     InMemoryConversationStore>();
 
 services.AddScoped<ConversationService>();
+services.AddScoped<IncidentAnalysisService>();
 
         return services;
     }
