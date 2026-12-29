@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenAI;
+using OpsPilot.AI.Conversations;
 
 namespace OpsPilot.AI.Providers;
 
@@ -40,6 +41,11 @@ public static class AiServiceCollectionExtensions
             .AsIChatClient();
 
         services.AddChatClient(chatClient);
+        services.AddSingleton<
+    IConversationStore,
+    InMemoryConversationStore>();
+
+services.AddScoped<ConversationService>();
 
         return services;
     }
