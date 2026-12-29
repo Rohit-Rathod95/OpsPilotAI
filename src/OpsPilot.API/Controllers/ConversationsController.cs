@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using OpsPilot.AI.Conversations;
 using OpsPilot.API.Contracts.AI;
+using System.Text.Json;
 
 namespace OpsPilot.API.Controllers;
 
@@ -88,4 +89,69 @@ public sealed class ConversationsController
             ? NoContent()
             : NotFound("Conversation not found.");
     }
+    [HttpPost("{id:guid}/chat/stream")]
+public async Task StreamChat(
+    Guid id,
+    [FromBody] ChatRequest request,
+    CancellationToken cancellationToken)
+{
+    if (string.IsNullOrWhiteSpace(request.Message))
+    {
+        Response.StatusCode =
+            StatusCodes.Status400BadRequest;
+
+        return;
+    }
+
+    Response.ContentType = "text/event-stream";
+
+    Response.Headers["Cache-Control"] = "no-cache";
+
+    try
+    {
+        await foreach (var chunk in
+            _service.StreamChatAsync(
+                id,
+                request.Message,
+                cancellationToken))
+        {
+            var json = JsonSerializer.Serialize(new
+            {
+                text = chunk
+            });
+
+            await Response.WriteAsync(
+                $"event: chunk\ndata: {json}\n\n",
+                cancellationToken);
+
+            await Response.Body.FlushAsync(
+                cancellationToken);
+        }
+
+        await Response.WriteAsync(
+            "event: done\ndata: {}\n\n",
+            cancellationToken);
+
+        await Response.Body.FlushAsync(
+            cancellationToken);
+    }
+    catch (KeyNotFoundException)
+        when (!Response.HasStarted)
+    {
+        Response.ContentType = "application/json";
+
+        Response.StatusCode =
+            StatusCodes.Status404NotFound;
+
+        await Response.WriteAsJsonAsync(
+            new { message = "Conversation not found." },
+            cancellationToken);
+    }
+    catch (OperationCanceledException)
+        when (cancellationToken.IsCancellationRequested)
+    {
+        // Client disconnected.
+        // No additional response is necessary.
+    }
+}
 }

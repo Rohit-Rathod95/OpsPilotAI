@@ -1,6 +1,7 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
-
+using System.Text;
+using System.Runtime.CompilerServices;
 
 namespace OpsPilot.AI.Conversations;
 
@@ -150,4 +151,84 @@ public sealed class ConversationService
             session.Lock.Release();
         }
     }
+    public async IAsyncEnumerable<string> StreamChatAsync(
+    Guid sessionId,
+    string message,
+    [EnumeratorCancellation]
+    CancellationToken cancellationToken = default)
+{
+    var session = _store.Get(sessionId);
+
+    if (session is null)
+        throw new KeyNotFoundException(
+            "Conversation not found.");
+
+    await session.Lock.WaitAsync(cancellationToken);
+
+    try
+    {
+        if (_store.Get(sessionId) != session)
+            throw new KeyNotFoundException(
+                "Conversation not found.");
+
+        var userMessage = new ChatMessage(
+            ChatRole.User, message);
+
+        List<ChatMessage> messages =
+        [
+            new ChatMessage(
+                ChatRole.System, SystemPrompt)
+        ];
+
+        messages.AddRange(
+            session.Messages.TakeLast(
+                MaxHistoryMessages));
+
+        messages.Add(userMessage);
+
+        var options = new ChatOptions
+        {
+            MaxOutputTokens =
+                _configuration.GetValue<int>(
+                    "AI:MaxOutputTokens", 512)
+        };
+
+        var fullResponse = new StringBuilder();
+
+        await foreach (var update in
+            _chatClient.GetStreamingResponseAsync(
+                messages,
+                options,
+                cancellationToken))
+        {
+            if (string.IsNullOrEmpty(update.Text))
+                continue;
+
+            fullResponse.Append(update.Text);
+
+            yield return update.Text;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        session.Messages.Add(userMessage);
+
+        session.Messages.Add(
+            new ChatMessage(
+                ChatRole.Assistant,
+                fullResponse.ToString()));
+
+        if (session.Messages.Count > MaxHistoryMessages)
+        {
+            session.Messages.RemoveRange(
+                0,
+                session.Messages.Count -
+                MaxHistoryMessages);
+        }
+    }
+    finally
+    {
+        session.Lock.Release();
+    }
+}
 }
