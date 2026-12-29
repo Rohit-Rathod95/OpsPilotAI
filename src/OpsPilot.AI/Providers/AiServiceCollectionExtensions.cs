@@ -1,0 +1,46 @@
+using System.ClientModel;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using OpenAI;
+
+namespace OpsPilot.AI.Providers;
+
+public static class AiServiceCollectionExtensions
+{
+    public static IServiceCollection AddOpsPilotAI(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var apiKey = configuration["AI:ApiKey"];
+        var baseUrl = configuration["AI:BaseUrl"];
+        var model = configuration["AI:Model"];
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException(
+                "AI API key is missing.");
+
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            throw new InvalidOperationException(
+                "AI Base URL is missing.");
+
+        if (string.IsNullOrWhiteSpace(model))
+            throw new InvalidOperationException(
+                "AI model is missing.");
+
+        var openAIClient = new OpenAIClient(
+            new ApiKeyCredential(apiKey),
+            new OpenAIClientOptions
+            {
+                Endpoint = new Uri(baseUrl)
+            });
+
+        IChatClient chatClient = openAIClient
+            .GetChatClient(model)
+            .AsIChatClient();
+
+        services.AddChatClient(chatClient);
+
+        return services;
+    }
+}
