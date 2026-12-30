@@ -1,0 +1,6 @@
+@OpsPilot.DemoService_HostAddress = http://localhost:5276
+
+GET {{OpsPilot.DemoService_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

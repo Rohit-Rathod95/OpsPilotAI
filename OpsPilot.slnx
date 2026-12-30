@@ -2,5 +2,6 @@
   <Folder Name="/src/">
     <Project Path="src/OpsPilot.AI/OpsPilot.AI.csproj" />
     <Project Path="src/OpsPilot.API/OpsPilot.API.csproj" />
+    <Project Path="src/OpsPilot.DemoService/OpsPilot.DemoService.csproj" />
   </Folder>
 </Solution>
