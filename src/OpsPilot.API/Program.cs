@@ -1,6 +1,7 @@
 using OpsPilot.AI.Providers;
 
 using OpsPilot.API.ExceptionHandling;
+using OpsPilot.API.Observability;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,6 +16,9 @@ builder.Services.AddExceptionHandler<
     GlobalExceptionHandler>();
 
 builder.Services.AddProblemDetails();
+
+builder.Services.AddOpsPilotObservability(
+    builder.Configuration);
 
 var app = builder.Build();
 
