@@ -53,7 +53,7 @@ public sealed class InvestigationTools
             [Description("Registered service name")]
             string serviceName,
 
-            [Description("Number of logs to retrieve, between 1 and 20")]
+            [Description("Number of logs to retrieve. The active limit is stated in the function description.")]
             int limit = 5,
 
             CancellationToken cancellationToken = default)

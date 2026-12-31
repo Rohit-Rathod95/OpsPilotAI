@@ -9,6 +9,8 @@ using Microsoft.Extensions.Logging;
 using OpsPilot.AI.Middleware;
 using OpsPilot.AI.Monitoring;
 using OpsPilot.AI.Tools;
+using OpsPilot.AI.Investigation;
+using Microsoft.Extensions.Options;
 
 namespace OpsPilot.AI.Providers;
 
@@ -81,6 +83,24 @@ services.AddHttpClient<MonitoringClient>(client =>
     });
 
 services.AddScoped<InvestigationTools>();
+
+services.AddScoped<InvestigationToolFactory>();
+
+services.AddScoped<ToolDiscoveryService>();
+
+var investigationOptions =
+    configuration.GetSection(
+        InvestigationOptions.SectionName)
+        .Get<InvestigationOptions>()
+    ?? new InvestigationOptions();
+
+investigationOptions.Validate();
+
+services.Configure<InvestigationOptions>(
+    configuration.GetSection(
+        InvestigationOptions.SectionName));
+
+services.AddScoped<InvestigationService>();
 
         return services;
     }
