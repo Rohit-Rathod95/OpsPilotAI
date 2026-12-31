@@ -7,7 +7,8 @@ using OpsPilot.AI.Conversations;
 using OpsPilot.AI.Analysis;
 using Microsoft.Extensions.Logging;
 using OpsPilot.AI.Middleware;
-
+using OpsPilot.AI.Monitoring;
+using OpsPilot.AI.Tools;
 
 namespace OpsPilot.AI.Providers;
 
@@ -62,6 +63,24 @@ services.AddChatClient(chatClient)
 services.AddScoped<ConversationService>();
 services.AddScoped<IncidentAnalysisService>();
 services.AddSingleton<IConversationStore, InMemoryConversationStore>();
+
+
+services.AddSingleton<ServiceRegistry>();
+
+services.AddHttpClient<MonitoringClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+
+    client.MaxResponseContentBufferSize = 256 * 1024;
+})
+.ConfigurePrimaryHttpMessageHandler(() =>
+    new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false
+    });
+
+services.AddScoped<InvestigationTools>();
 
         return services;
     }
