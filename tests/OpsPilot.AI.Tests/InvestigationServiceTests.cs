@@ -274,6 +274,131 @@ public sealed class InvestigationServiceTests
             cancellation.Token);
 
         Assert.Equal(InvestigationStatus.Cancelled, result.Status);
+        Assert.Equal(0, result.Iterations);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_llm_request_reports_started_iteration()
+    {
+        var client = new ScriptedChatClient(
+            async (_, cancellationToken) =>
+            {
+                await Task.Delay(
+                    Timeout.InfiniteTimeSpan,
+                    cancellationToken);
+                return TextResponse("unreachable");
+            });
+        var service = CreateService(client);
+        using var cancellation = new CancellationTokenSource();
+
+        var investigation = service.InvestigateAsync(
+            "PaymentService",
+            "Investigate",
+            cancellation.Token);
+        await Task.Delay(20);
+        cancellation.Cancel();
+        var result = await investigation;
+
+        Assert.Equal(InvestigationStatus.Cancelled, result.Status);
+        Assert.Equal(1, result.Iterations);
+    }
+
+    [Fact]
+    public async Task Overall_timeout_reports_started_iteration()
+    {
+        var client = new ScriptedChatClient(
+            async (_, cancellationToken) =>
+            {
+                await Task.Delay(
+                    Timeout.InfiniteTimeSpan,
+                    cancellationToken);
+                return TextResponse("unreachable");
+            });
+        var service = CreateService(
+            client,
+            new InvestigationOptions { TimeoutSeconds = 1 });
+
+        var result = await service.InvestigateAsync(
+            "PaymentService",
+            "Investigate",
+            CancellationToken.None);
+
+        Assert.Equal(InvestigationStatus.TimedOut, result.Status);
+        Assert.Equal(1, result.Iterations);
+    }
+
+    [Fact]
+    public async Task Token_usage_is_accumulated_across_iterations()
+    {
+        var client = new ScriptedChatClient(
+            _ => WithUsage(
+                CallResponse(
+                    "call-1",
+                    "check_service_health",
+                    new Dictionary<string, object?>
+                    {
+                        ["serviceName"] = "PaymentService"
+                    }),
+                input: 10,
+                output: 2,
+                total: 12),
+            _ => WithUsage(
+                TextResponse("Health evidence reviewed."),
+                input: 20,
+                output: 3,
+                total: 23));
+        var service = CreateService(client);
+
+        var result = await service.InvestigateAsync(
+            "PaymentService",
+            "Check health.",
+            CancellationToken.None);
+
+        Assert.Equal(InvestigationStatus.Completed, result.Status);
+        Assert.Equal(30, result.Usage!.InputTokenCount);
+        Assert.Equal(5, result.Usage.OutputTokenCount);
+        Assert.Equal(35, result.Usage.TotalTokenCount);
+    }
+
+    [Fact]
+    public async Task Missing_token_usage_is_not_invented()
+    {
+        var service = CreateService(
+            new ScriptedChatClient(
+                _ => TextResponse("No evidence available.")));
+
+        var result = await service.InvestigateAsync(
+            "PaymentService",
+            "Investigate.",
+            CancellationToken.None);
+
+        Assert.Null(result.Usage);
+    }
+
+    [Fact]
+    public async Task Empty_final_response_is_not_completed_after_successful_tool_call()
+    {
+        var service = CreateService(
+            new ScriptedChatClient(
+                _ => CallResponse(
+                    "call-1",
+                    "check_service_health",
+                    new Dictionary<string, object?>
+                    {
+                        ["serviceName"] = "PaymentService"
+                    }),
+                _ => TextResponse(string.Empty)));
+
+        var result = await service.InvestigateAsync(
+            "PaymentService",
+            "Check health.",
+            CancellationToken.None);
+
+        Assert.Equal(InvestigationStatus.Incomplete, result.Status);
+        Assert.True(result.ToolExecutions[0].Success);
+        Assert.Equal(
+            "The investigation ended without sufficient evidence.",
+            result.Response);
     }
 
     [Fact]
@@ -619,6 +744,7 @@ public sealed class InvestigationServiceTests
         Assert.False(result.ToolExecutions[1].Success);
         Assert.Contains("Repeated", result.ToolExecutions[1].Error);
         Assert.Equal(1, handler.RequestCount);
+        Assert.Equal(2, result.TotalToolCalls);
     }
 
     [Fact]
@@ -817,6 +943,14 @@ public sealed class InvestigationServiceTests
         var factory = new InvestigationToolFactory(
             toolMethods,
             Options.Create(resolvedOptions));
+        var argumentValidator =
+            new InvestigationArgumentValidator(
+                registry,
+                Options.Create(resolvedOptions));
+        var toolExecutor = new InvestigationToolExecutor(
+            argumentValidator,
+            new InvestigationToolResultReader(),
+            NullLogger<InvestigationToolExecutor>.Instance);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(
                 new Dictionary<string, string?>
@@ -828,6 +962,7 @@ public sealed class InvestigationServiceTests
         return new InvestigationService(
             client,
             factory,
+            toolExecutor,
             registry,
             NullLogger<InvestigationService>.Instance,
             Options.Create(resolvedOptions),
@@ -874,6 +1009,21 @@ public sealed class InvestigationServiceTests
     {
         return new ChatResponse(
             new ChatMessage(ChatRole.Assistant, text));
+    }
+
+    private static ChatResponse WithUsage(
+        ChatResponse response,
+        long input,
+        long output,
+        long total)
+    {
+        response.Usage = new UsageDetails
+        {
+            InputTokenCount = input,
+            OutputTokenCount = output,
+            TotalTokenCount = total
+        };
+        return response;
     }
 
     private static ChatResponse CallResponse(

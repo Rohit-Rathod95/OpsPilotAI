@@ -5,14 +5,27 @@ namespace OpsPilot.AI.Tests;
 
 internal sealed class ScriptedChatClient : IChatClient
 {
-    private readonly Queue<Func<int, ChatResponse>> _responses;
+    private readonly Queue<
+        Func<int, CancellationToken, Task<ChatResponse>>> _responses;
 
     public int RequestCount { get; private set; }
     public List<IReadOnlyList<ChatMessage>> ReceivedMessages { get; } = [];
 
     public ScriptedChatClient(params Func<int, ChatResponse>[] responses)
     {
-        _responses = new Queue<Func<int, ChatResponse>>(responses);
+        _responses = new Queue<
+            Func<int, CancellationToken, Task<ChatResponse>>>(
+                responses.Select<Func<int, ChatResponse>,
+                    Func<int, CancellationToken, Task<ChatResponse>>>(
+                    response => (index, _) =>
+                        Task.FromResult(response(index))));
+    }
+
+    public ScriptedChatClient(
+        params Func<int, CancellationToken, Task<ChatResponse>>[] responses)
+    {
+        _responses = new Queue<
+            Func<int, CancellationToken, Task<ChatResponse>>>(responses);
     }
 
     public async Task<ChatResponse> GetResponseAsync(
@@ -29,7 +42,9 @@ internal sealed class ScriptedChatClient : IChatClient
             throw new InvalidOperationException(
                 "No scripted chat response remains.");
 
-        return _responses.Dequeue()(RequestCount);
+        return await _responses.Dequeue()(
+            RequestCount,
+            cancellationToken);
     }
 
     public async IAsyncEnumerable<ChatResponseUpdate>

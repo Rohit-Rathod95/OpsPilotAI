@@ -12,6 +12,7 @@ using OpsPilot.AI.Tools;
 using OpsPilot.AI.Investigation;
 using Microsoft.Extensions.Options;
 
+
 namespace OpsPilot.AI.Providers;
 
 public static class AiServiceCollectionExtensions
@@ -100,7 +101,65 @@ services.Configure<InvestigationOptions>(
     configuration.GetSection(
         InvestigationOptions.SectionName));
 
+services.AddSingleton<InvestigationToolResultReader>();
+services.AddScoped<InvestigationToolExecutor>();
 services.AddScoped<InvestigationService>();
+
+services.AddKeyedChatClient(
+        AiClientKeys.Automatic,
+        _ => openAIClient
+            .GetChatClient(model)
+            .AsIChatClient())
+    .UseFunctionInvocation(configure: functionInvocationClient =>
+    {
+        functionInvocationClient.MaximumIterationsPerRequest =
+            investigationOptions.MaxIterations;
+        functionInvocationClient.AllowConcurrentInvocation = false;
+        functionInvocationClient.TerminateOnUnknownCalls = true;
+        functionInvocationClient.IncludeDetailedErrors = false;
+        functionInvocationClient.FunctionInvoker =
+            (invocationContext, cancellationToken) =>
+            {
+                if (invocationContext.Function is
+                    GuardedInvestigationAIFunction guardedFunction)
+                {
+                    return guardedFunction.InvokeGuardedAsync(
+                        invocationContext.CallContent?.CallId,
+                        invocationContext.Arguments,
+                        cancellationToken);
+                }
+
+                invocationContext.Terminate = true;
+                return ValueTask.FromResult<object?>(
+                    new { error = "Unregistered function was rejected." });
+            };
+    })
+    .Use((innerClient, serviceProvider) =>
+        new AiTelemetryChatClient(
+            innerClient,
+            serviceProvider.GetRequiredService<
+                ILogger<AiTelemetryChatClient>>()))
+    .Use((innerClient, _) =>
+        new AiResilienceChatClient(
+            innerClient,
+            TimeSpan.FromSeconds(timeoutSeconds)))
+    .Use((innerClient, _) =>
+        new InvestigationRequestTrackingChatClient(innerClient));
+
+services.AddScoped<AutomaticInvestigationService>(serviceProvider =>
+    new AutomaticInvestigationService(
+        serviceProvider.GetRequiredKeyedService<IChatClient>(
+            AiClientKeys.Automatic),
+        serviceProvider.GetRequiredService<InvestigationToolFactory>(),
+        serviceProvider.GetRequiredService<InvestigationToolExecutor>(),
+        serviceProvider.GetRequiredService<ServiceRegistry>(),
+        serviceProvider.GetRequiredService<
+            IOptions<InvestigationOptions>>(),
+        serviceProvider.GetRequiredService<IConfiguration>(),
+        serviceProvider.GetRequiredService<
+            ILogger<AutomaticInvestigationService>>()));
+
+    services.AddScoped<InvestigationArgumentValidator>();
 
         return services;
     }

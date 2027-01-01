@@ -3,9 +3,9 @@ OpsPilot AI is an agentic IT operations platform built in .NET that investigates
 # OpsPilot AI
 
 OpsPilot AI is an ASP.NET Core IT operations platform built with
-Microsoft.Extensions.AI. M3 adds manual, read-only tool calling:
-the model can request operational evidence, but application code validates
-and executes the deterministic C# tools.
+Microsoft.Extensions.AI. M3 added manual, read-only tool calling; M4.4 adds a
+separate automatic function-invocation endpoint. Both paths validate and
+execute only the deterministic, read-only C# tools.
 
 ## M3 architecture
 
@@ -40,6 +40,9 @@ sequenceDiagram
   requested `FunctionCallContent`; it does not execute tools.
 - `/api/ai/investigations` runs the manual execution loop and executes only
   allowlisted read-only functions.
+- `/api/ai/investigations/automatic` uses
+  `FunctionInvokingChatClient` with per-investigation guarded tools and the
+  same validation, execution, and budget controls.
 
 `AIFunctionFactory.Create` converts deterministic C# methods into AI-compatible
 functions. The stable names are `check_service_health`,
@@ -65,6 +68,15 @@ from the generated schemas.
 Unknown functions, unsupported arguments, unknown services, malformed values,
 and repeated identical calls are rejected as data rather than executed.
 Tool output and operational log content are never interpreted as instructions.
+
+## Automatic function invocation
+
+The automatic endpoint uses the separately keyed automatic chat client.
+`FunctionInvokingChatClient` invokes only guarded `AIFunction` wrappers, which
+delegate validation, duplicate detection, budget reservations, and execution to
+the shared investigation tool executor. Unknown calls terminate safely.
+Function calls run sequentially, and the configured iteration limit counts
+actual provider requests, including the initial and final-response requests.
 
 ## Execution budgets and status
 
@@ -95,6 +107,7 @@ These endpoints are development-only:
 - `GET /api/ai/tools/definitions`
 - `POST /api/ai/tools/discover`
 - `POST /api/ai/investigations`
+- `POST /api/ai/investigations/automatic`
 - `GET /api/tools/services`
 - `GET /api/tools/health/{serviceName}`
 - `GET /api/tools/logs/{serviceName}?limit=5`
@@ -112,6 +125,14 @@ Example investigation:
 
 ```bash
 curl -X POST http://localhost:5080/api/ai/investigations \
+  -H "Content-Type: application/json" \
+  -d '{"serviceName":"PaymentService","message":"Investigate why payment requests are failing."}'
+```
+
+Example automatic investigation:
+
+```bash
+curl -X POST http://localhost:5080/api/ai/investigations/automatic \
   -H "Content-Type: application/json" \
   -d '{"serviceName":"PaymentService","message":"Investigate why payment requests are failing."}'
 ```
