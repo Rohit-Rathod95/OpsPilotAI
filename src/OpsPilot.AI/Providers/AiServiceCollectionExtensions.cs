@@ -11,6 +11,7 @@ using OpsPilot.AI.Monitoring;
 using OpsPilot.AI.Tools;
 using OpsPilot.AI.Investigation;
 using Microsoft.Extensions.Options;
+using OpsPilot.AI.Embeddings;
 
 
 namespace OpsPilot.AI.Providers;
@@ -158,6 +159,34 @@ services.AddScoped<AutomaticInvestigationService>(serviceProvider =>
         serviceProvider.GetRequiredService<IConfiguration>(),
         serviceProvider.GetRequiredService<
             ILogger<AutomaticInvestigationService>>()));
+
+var embeddingOptions =
+    configuration.GetSection(EmbeddingOptions.SectionName)
+        .Get<EmbeddingOptions>()
+    ?? new EmbeddingOptions();
+
+embeddingOptions.Validate();
+services.Configure<EmbeddingOptions>(
+    configuration.GetSection(EmbeddingOptions.SectionName));
+
+services.AddHttpClient<VoyageEmbeddingGenerator>((serviceProvider, client) =>
+{
+    var configuredOptions =
+        serviceProvider.GetRequiredService<IOptions<EmbeddingOptions>>().Value;
+    client.BaseAddress = new Uri(configuredOptions.BaseUrl);
+    client.Timeout = Timeout.InfiniteTimeSpan;
+    client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+})
+.ConfigurePrimaryHttpMessageHandler(() =>
+    new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    });
+
+services.AddTransient<
+    IEmbeddingGenerator<string, Embedding<float>>>(serviceProvider =>
+        serviceProvider.GetRequiredService<VoyageEmbeddingGenerator>());
+services.AddScoped<EmbeddingService>();
 
     services.AddScoped<InvestigationArgumentValidator>();
 

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using OpsPilot.AI.Exceptions;
+using OpsPilot.AI.Embeddings;
 
 namespace OpsPilot.API.ExceptionHandling;
 
@@ -49,6 +50,30 @@ public sealed class GlobalExceptionHandler
             };
 
             detail = aiException.Message;
+        }
+        else if (exception is EmbeddingProviderException embeddingException)
+        {
+            (statusCode, title) = embeddingException.Error switch
+            {
+                EmbeddingProviderError.MissingCredentials =>
+                    (503, "Embedding provider not configured"),
+                EmbeddingProviderError.RateLimited =>
+                    (429, "Embedding provider rate limit exceeded"),
+                EmbeddingProviderError.Unavailable =>
+                    (503, "Embedding provider unavailable"),
+                EmbeddingProviderError.Timeout =>
+                    (504, "Embedding provider timeout"),
+                _ =>
+                    (502, "Embedding provider error")
+            };
+
+            detail = embeddingException.Message;
+        }
+        else if (exception is EmbeddingRequestException requestException)
+        {
+            statusCode = StatusCodes.Status400BadRequest;
+            title = "Invalid embedding request";
+            detail = requestException.Message;
         }
 
         _logger.LogWarning(
