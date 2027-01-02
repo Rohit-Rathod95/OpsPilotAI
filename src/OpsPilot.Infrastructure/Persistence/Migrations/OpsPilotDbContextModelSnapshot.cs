@@ -91,6 +91,11 @@ namespace OpsPilot.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("ProcessingFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("processing_fingerprint");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -117,6 +122,8 @@ namespace OpsPilot.Infrastructure.Persistence.Migrations
                     b.ToTable("knowledge_documents", "opspilot", t =>
                         {
                             t.HasCheckConstraint("ck_knowledge_documents_content_hash_sha256", "content_hash ~ '^[0-9A-Fa-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_knowledge_documents_processing_fingerprint_sha256", "processing_fingerprint IS NULL OR processing_fingerprint ~ '^[0-9a-f]{64}$'");
                         });
                 });
 

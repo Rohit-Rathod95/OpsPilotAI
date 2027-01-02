@@ -10,3 +10,22 @@ GET {{OpsPilot.API_HostAddress}}/api/knowledge/database/status
 Accept: application/json
 
 ###
+
+### Ingest a runbook (development only)
+POST {{OpsPilot.API_HostAddress}}/api/knowledge/documents/ingest
+Content-Type: application/json
+
+{
+  "source": "runbooks/database-connection-failure.md",
+  "content": "# Database Connection Failure\n\n## Symptoms\nHTTP 503 and database unavailable."
+}
+
+### List stored knowledge documents (development only)
+GET {{OpsPilot.API_HostAddress}}/api/knowledge/documents?page=1&pageSize=20
+Accept: application/json
+
+### Get a document and chunk metadata (development only)
+GET {{OpsPilot.API_HostAddress}}/api/knowledge/documents/00000000-0000-0000-0000-000000000000
+Accept: application/json
+
+###

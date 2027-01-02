@@ -1,7 +1,10 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using OpsPilot.AI.Exceptions;
 using OpsPilot.AI.Embeddings;
+using OpsPilot.AI.Knowledge;
 using OpsPilot.Infrastructure.DependencyInjection;
 
 namespace OpsPilot.API.ExceptionHandling;
@@ -76,12 +79,33 @@ public sealed class GlobalExceptionHandler
             title = "Invalid embedding request";
             detail = requestException.Message;
         }
+        else if (exception is InvalidKnowledgeDocumentException documentException)
+        {
+            statusCode = documentException.StatusCode;
+            title = statusCode == StatusCodes.Status413PayloadTooLarge
+                ? "Document too large"
+                : "Invalid knowledge document";
+            detail = documentException.Message;
+        }
         else if (exception is DatabaseConfigurationException)
         {
             statusCode = StatusCodes.Status503ServiceUnavailable;
             title = "Database not configured";
             detail =
                 "Configure ConnectionStrings:OpsPilotDb to use database features.";
+        }
+        else if (exception is DbUpdateException or DbException)
+        {
+            statusCode = StatusCodes.Status503ServiceUnavailable;
+            title = "Knowledge database unavailable";
+            detail =
+                "The knowledge database operation could not be completed.";
+        }
+        else if (exception is TimeoutException)
+        {
+            statusCode = StatusCodes.Status504GatewayTimeout;
+            title = "Knowledge database timeout";
+            detail = "The knowledge database did not respond in time.";
         }
         else if (exception is BadHttpRequestException badHttpRequest &&
                  badHttpRequest.StatusCode ==

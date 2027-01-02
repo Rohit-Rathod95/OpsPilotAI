@@ -14,6 +14,10 @@ public sealed class KnowledgeDocumentConfiguration
             table.HasCheckConstraint(
                 "ck_knowledge_documents_content_hash_sha256",
                 "content_hash ~ '^[0-9A-Fa-f]{64}$'");
+            table.HasCheckConstraint(
+                "ck_knowledge_documents_processing_fingerprint_sha256",
+                "processing_fingerprint IS NULL OR " +
+                "processing_fingerprint ~ '^[0-9a-f]{64}$'");
         });
 
         builder.HasKey(document => document.Id)
@@ -41,6 +45,10 @@ public sealed class KnowledgeDocumentConfiguration
             .HasColumnName("content_hash")
             .HasMaxLength(64)
             .IsRequired();
+
+        builder.Property(document => document.ProcessingFingerprint)
+            .HasColumnName("processing_fingerprint")
+            .HasMaxLength(64);
 
         builder.Property(document => document.CreatedAt)
             .HasColumnName("created_at")

@@ -18,6 +18,12 @@ public sealed class EmbeddingService
         _options = options.Value;
     }
 
+    public string Model => GetModel();
+
+    public int Dimensions => _options.Dimensions;
+
+    public int MaxBatchSize => _options.MaxBatchSize;
+
     public Task<EmbeddingGenerationResult> GenerateQueryAsync(
         string query,
         CancellationToken cancellationToken = default) =>
@@ -114,19 +120,21 @@ public sealed class EmbeddingService
             vectors[index] = vector.ToArray();
         }
 
-        var metadata = _generator.GetService(
-            typeof(EmbeddingGeneratorMetadata)) as EmbeddingGeneratorMetadata;
-        var model = _options.Model;
-        if (!string.IsNullOrWhiteSpace(metadata?.DefaultModelId))
-        {
-            model = metadata.DefaultModelId;
-        }
-
         return new EmbeddingGenerationResult(
-            model,
+            GetModel(),
             _options.Dimensions,
             vectors,
             generated.Usage?.TotalTokenCount);
+    }
+
+    private string GetModel()
+    {
+        var metadata = _generator.GetService(
+            typeof(EmbeddingGeneratorMetadata)) as EmbeddingGeneratorMetadata;
+
+        return !string.IsNullOrWhiteSpace(metadata?.DefaultModelId)
+            ? metadata.DefaultModelId
+            : _options.Model;
     }
 
     private void ValidateInputs(

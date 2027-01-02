@@ -66,8 +66,8 @@ public sealed class KnowledgePersistenceTests
         Assert.Equal(
             new[]
             {
-                "content_hash", "created_at", "id", "source", "title",
-                "updated_at"
+                "content_hash", "created_at", "id", "processing_fingerprint",
+                "source", "title", "updated_at"
             },
             document.GetProperties()
                 .Select(property => property.GetColumnName(documentTable))
@@ -90,6 +90,14 @@ public sealed class KnowledgePersistenceTests
         Assert.Equal(64,
             document.FindProperty(nameof(KnowledgeDocument.ContentHash))!
                 .GetMaxLength());
+        Assert.Equal(64,
+            document.FindProperty(
+                    nameof(KnowledgeDocument.ProcessingFingerprint))!
+                .GetMaxLength());
+        Assert.True(
+            document.FindProperty(
+                    nameof(KnowledgeDocument.ProcessingFingerprint))!
+                .IsNullable);
         Assert.Equal(100,
             chunk.FindProperty(nameof(KnowledgeChunk.EmbeddingModel))!
                 .GetMaxLength());
@@ -154,6 +162,11 @@ public sealed class KnowledgePersistenceTests
             document.GetCheckConstraints(),
             constraint => constraint.Sql.Contains(
                 "content_hash",
+                StringComparison.Ordinal));
+        Assert.Contains(
+            document.GetCheckConstraints(),
+            constraint => constraint.Sql.Contains(
+                "processing_fingerprint",
                 StringComparison.Ordinal));
         Assert.Contains(
             chunk.GetCheckConstraints(),

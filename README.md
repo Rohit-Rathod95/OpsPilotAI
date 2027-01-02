@@ -470,3 +470,139 @@ value generated from the exact normalized content):
 This is preparation for a later ingestion milestone only. M5.3 does not
 generate embeddings, persist documents, retrieve chunks, expose runbook tools,
 or integrate knowledge into agent responses.
+
+## M5.4 Embedding and document ingestion
+
+The Development-only `POST /api/knowledge/documents/ingest` endpoint passes
+the supplied relative source and Markdown through the M5.3 processing
+service, generates document-input Voyage embeddings, and persists the
+document/chunks using Infrastructure's PostgreSQL store. It does not read
+server paths, return vectors, call Groq, or perform retrieval. The existing
+`EmbeddingService` and Voyage adapter remain the only embedding provider path.
+Each generated chunk is paired with the vector at the same returned batch
+index; requests are split at the configured `Embeddings:MaxBatchSize` (16 by
+default). Every batch is validated for count, model, dimension, and finite
+values before any write transaction begins. Provider token usage is returned
+only when every successful batch reports it.
+
+For example:
+
+```bash
+curl --fail-with-body -X POST http://localhost:5222/api/knowledge/documents/ingest \
+  -H "Content-Type: application/json" \
+  -d '{"source":"runbooks/database-connection-failure.md","content":"# Database Connection Failure\n\n## Symptoms\nHTTP 503 and database unavailable."}'
+```
+
+The response includes `documentId`, `documentTitle`, `sourceIdentifier`,
+`contentHash`, `status` (`Created`, `Updated`, or `Skipped`), `chunkCount`,
+`embeddingsGenerated`, `embeddingModel`, `embeddingDimensions`, optional
+`totalTokens`, and `durationMilliseconds`. A newly created document returns
+`201 Created` with a `Location` for its document-details endpoint. Updated
+and skipped documents return `200 OK`. An unchanged compatible document is
+skipped before making any provider request.
+
+### Compatibility and migration
+
+The M5.2 schema already stores the normalized-content hash, each chunk's
+embedding model, and a fixed `vector(1024)` column. It did not store which
+parser/chunker/token-estimator settings created those chunks. M5.4 adds a
+nullable `processing_fingerprint` column to `opspilot.knowledge_documents`.
+The fingerprint is a SHA-256 digest of explicit parser, chunker, estimator,
+chunking-option, and embedding-dimension versions/settings. It does not alter
+the M5.3 `content_hash` meaning. The configured and stored chunk model,
+1024-dimensional schema, fingerprint, content hash, chunk count, and
+contiguous zero-based indexes must all match before a skip is allowed.
+Existing rows have a null fingerprint and are treated as stale so a
+subsequent ingestion safely regenerates their chunks.
+
+The migration `AddProcessingFingerprint` only adds this nullable column and a
+check constraint; it does not change RLS, grants, the shared vector extension,
+or existing document/chunk data. No migration is automatically applied at
+startup. Review/apply it only against the dedicated development database:
+
+```bash
+dotnet tool restore
+ASPNETCORE_ENVIRONMENT=Development dotnet ef database update \
+  --project src/OpsPilot.Infrastructure/OpsPilot.Infrastructure.csproj \
+  --startup-project src/OpsPilot.API/OpsPilot.API.csproj \
+  --context OpsPilotDbContext
+```
+
+No remote migration was applied as part of this milestone.
+
+### Transactions and concurrency
+
+All requested embeddings are generated and validated before the store opens
+its write transaction. Inside the transaction, Infrastructure acquires a
+PostgreSQL transaction-scoped advisory lock derived from the stable source,
+re-reads the document, and rechecks compatibility. It then either skips,
+creates the document, or replaces its chunks while preserving the document
+ID and `CreatedAt`; changed documents receive a new `UpdatedAt`. The document
+update, old-chunk deletion, new-chunk insertion, and commit are atomic. A
+provider or database-write failure does not replace the previously committed
+document. The existing unique source index remains the final database
+invariant; correctness does not depend on an in-memory lock.
+
+The advisory lock is held only during the short database commit transaction,
+never during provider calls. If simultaneous requests for a previously unseen
+source both pass the initial read, both may generate embeddings; the
+transactional recheck still ensures one persisted document and prevents
+duplicate chunk indexes. A same-content request serialized after another
+commit returns `Skipped`.
+
+### Read-only development endpoints
+
+- `GET /api/knowledge/documents?page=1&pageSize=20` returns bounded pages
+  (page size 1-100) of document metadata and chunk counts.
+- `GET /api/knowledge/documents/{id}` returns document metadata and
+  vector-free chunk summaries (index, model, dimensions, content length, and
+  timestamp). It does not return chunk bodies or embedding values.
+
+All ingestion and document-list/details routes are hidden outside Development.
+The existing preview and database-status routes are preserved. Missing
+database configuration is reported only when a database-backed endpoint is
+requested; existing AI and investigation routes do not eagerly resolve the
+database.
+
+### Ingest repository runbooks
+
+With the API running in Development, migrate the dedicated database first,
+then run the repository script sequentially:
+
+```bash
+bash scripts/ingest-runbooks.sh
+```
+
+The optional first argument or `OPSPILOT_API_BASE_URL` environment variable
+sets the API base URL (default `http://localhost:5222`). The script uses
+Python 3 to safely encode UTF-8 JSON, `curl` to submit each stable
+`runbooks/<filename>` source, and prints only status/chunk/model summaries.
+It reads no secrets, invokes no provider directly, and is safe to rerun because
+idempotency is enforced server-side. The script was not run during
+implementation; it would call the configured embedding provider.
+
+### Opt-in PostgreSQL verification
+
+Unit tests use fake embedding providers and stores; they make no provider or
+database network calls. Three opt-in PostgreSQL tests cover transactional
+replacement and rollback, the unique source constraint, and concurrent
+same-source writes using transaction-scoped advisory locks. After applying
+the migration to a dedicated test database, run them with:
+
+```bash
+read -rsp "Dedicated PostgreSQL test connection string: " OPSPILOT_TEST_CONNECTION_STRING
+echo
+export OPSPILOT_TEST_CONNECTION_STRING
+dotnet test tests/OpsPilot.AI.Tests/OpsPilot.AI.Tests.csproj \
+  --filter "FullyQualifiedName~KnowledgeDocumentStoreIntegrationTests"
+unset OPSPILOT_TEST_CONNECTION_STRING
+```
+
+These tests use synthetic 1024-dimensional vectors; they do not call Voyage.
+The test database role must be allowed to access the private `opspilot`
+schema. Do not use production credentials or data.
+
+Known limitations: concurrent first-time requests can duplicate provider work
+before the final database lock; stored vectors remain fixed at 1024 dimensions;
+and this milestone does not add semantic search or agent access. M5.5 can build
+retrieval on these persisted chunks without changing the ingestion contract.

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using OpsPilot.AI.Knowledge;
 using OpsPilot.Infrastructure.Persistence;
 
 namespace OpsPilot.Infrastructure.DependencyInjection;
@@ -42,6 +43,9 @@ public static class InfrastructureServiceExtensions
                         "opspilot");
                 });
         });
+        services.AddScoped<
+            IKnowledgeDocumentStore,
+            KnowledgeDocumentStore>();
 
         return services;
     }

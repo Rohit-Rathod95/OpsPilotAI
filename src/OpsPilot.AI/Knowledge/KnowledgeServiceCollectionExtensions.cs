@@ -19,6 +19,8 @@ public static class KnowledgeServiceCollectionExtensions
         services.AddSingleton<MarkdownDocumentParser>();
         services.AddSingleton<MarkdownDocumentChunker>();
         services.AddSingleton<KnowledgeDocumentProcessingService>();
+        services.AddScoped<IKnowledgeDocumentIngestionService,
+            KnowledgeDocumentIngestionService>();
 
         return services;
     }

@@ -10,6 +10,8 @@ public sealed class KnowledgeDocument
 
     public required string ContentHash { get; set; }
 
+    public string? ProcessingFingerprint { get; set; }
+
     public required DateTimeOffset CreatedAt { get; set; }
 
     public required DateTimeOffset UpdatedAt { get; set; }
