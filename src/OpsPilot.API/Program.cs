@@ -1,9 +1,8 @@
+using OpsPilot.AI.Knowledge;
 using OpsPilot.AI.Providers;
-
 using OpsPilot.API.ExceptionHandling;
 using OpsPilot.API.Observability;
 using OpsPilot.Infrastructure.DependencyInjection;
-
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +12,7 @@ builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddOpsPilotAI(builder.Configuration);
+builder.Services.AddOpsPilotKnowledgeProcessing(builder.Configuration);
 builder.Services.AddOpsPilotInfrastructure(builder.Configuration);
 builder.Services.AddExceptionHandler<
     GlobalExceptionHandler>();

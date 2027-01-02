@@ -83,6 +83,15 @@ public sealed class GlobalExceptionHandler
             detail =
                 "Configure ConnectionStrings:OpsPilotDb to use database features.";
         }
+        else if (exception is BadHttpRequestException badHttpRequest &&
+                 badHttpRequest.StatusCode ==
+                    StatusCodes.Status413PayloadTooLarge)
+        {
+            statusCode = StatusCodes.Status413PayloadTooLarge;
+            title = "Request body too large";
+            detail =
+                "The request body exceeds the allowed size for this endpoint.";
+        }
 
         _logger.LogWarning(
             "Request failed. TraceId={TraceId}, " +

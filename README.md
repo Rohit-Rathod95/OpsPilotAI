@@ -372,3 +372,101 @@ That test inserts one document and two synthetic 1024-dimensional vectors,
 reads a vector back, verifies cosine-distance ordering, and deletes its unique
 test document (cascading to its chunks) in a `finally` cleanup. It does not call
 Voyage or consume embedding-provider quota. Do not point it at production data.
+
+## M5.3 Markdown runbook processing
+
+The repository-level `knowledge/runbooks/` directory contains operational
+reference documents:
+
+- `database-connection-failure.md`
+- `http-500-503-errors.md`
+- `connection-pool-exhaustion.md`
+- `service-unreachable.md`
+- `service-recovery-verification.md`
+
+Runbooks use a consistent Markdown structure: title, purpose, symptoms,
+possible causes, required evidence, diagnostic procedure, recommended
+remediation, verification procedure, escalation conditions, and safety
+considerations. They are reference knowledge, not executable instructions.
+The demo `PaymentService` uses in-memory simulated database availability; it
+does not connect to a real payment database. In particular, the demo reports a
+simulated 503 when its flag is unavailable, and its localhost monitoring
+target on port 5090 differs from the DemoService launch-profile HTTP port
+5276.
+
+`OpsPilot.AI.Knowledge` provides independent, deterministic processing:
+
+1. Validate a stable relative source identifier; backslashes are canonicalized
+   to `/`, and absolute paths, empty path segments, and `.`/`..` traversal
+   segments are rejected. No path is opened or read.
+2. Normalize CRLF and standalone CR to LF and remove one leading UTF-8 BOM.
+3. Parse ATX H1-H6 and Setext H1/H2 headings, retaining heading hierarchy,
+   paragraphs, lists, tables, and fenced code as Markdown text. A heading-like
+   line in a fenced block is content, not a section boundary. The first valid
+   H1 is the title; if absent, the title is derived from the source filename.
+4. Compute lowercase SHA-256 over the UTF-8 bytes of the normalized Markdown.
+   This normalization makes equivalent LF/CRLF input hash identically; other
+   content changes produce a different hash.
+5. Split section bodies into deterministic, heading-prefixed chunks. Short
+   sections stay together; oversized sections prefer paragraph boundaries,
+   then sentence/whitespace boundaries, and finally Unicode-safe text
+   boundaries. Overlap is used only between pieces split from the same
+   section block. Fenced code blocks are re-wrapped when they can be split
+   safely.
+
+Chunk defaults live in `Knowledge:Chunking` in `src/OpsPilot.API/appsettings.json`:
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| `TargetTokens` | 400 | Preferred estimated chunk size, including heading context |
+| `OverlapTokens` | 50 | Maximum preferred overlap within a split block |
+| `MaxChunkTokens` | 600 | Hard bound for each estimated chunk, including its heading prefix |
+
+Token estimates are approximate: this implementation counts Unicode scalar
+values and estimates one token per four scalars, including whitespace and
+Markdown syntax. This is deterministic and dependency-free, but it is not the
+Voyage tokenizer and must not be interpreted as an exact provider token count.
+The processor accepts at most 512 KiB of UTF-8 Markdown; the Development HTTP
+endpoint also caps the complete request body at 1 MiB.
+
+### Development-only document preview
+
+`POST /api/knowledge/documents/preview` accepts Markdown content in the
+request body, never a server file path. It returns the title, canonical
+source, normalized-content hash, section and chunk counts, heading hierarchy,
+estimated token count, and chunk content. It does not call Voyage, write to
+PostgreSQL, or access Supabase. Invalid input is returned as ProblemDetails;
+the endpoint is not available outside Development.
+
+Example:
+
+```bash
+curl --fail-with-body -X POST http://localhost:5222/api/knowledge/documents/preview \
+  -H "Content-Type: application/json" \
+  -d '{"source":"runbooks/database-connection-failure.md","content":"# Database Connection Failure\n\n## Symptoms\nHTTP 503 and database unavailable."}'
+```
+
+The response contains the following shape (the hash is a lowercase SHA-256
+value generated from the exact normalized content):
+
+```json
+{
+  "title": "Database Connection Failure",
+  "source": "runbooks/database-connection-failure.md",
+  "contentHash": "dc869ec52bdecc1c32fef59b160268b8f707f411973107e9dd85b11ae4f5011f",
+  "sectionCount": 2,
+  "chunkCount": 1,
+  "chunks": [
+    {
+      "index": 0,
+      "headingHierarchy": ["Database Connection Failure", "Symptoms"],
+      "estimatedTokenCount": 21,
+      "content": "# Database Connection Failure\n\nSection: Symptoms\n\nHTTP 503 and database unavailable."
+    }
+  ]
+}
+```
+
+This is preparation for a later ingestion milestone only. M5.3 does not
+generate embeddings, persist documents, retrieve chunks, expose runbook tools,
+or integrate knowledge into agent responses.

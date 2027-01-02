@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpsPilot.AI.Providers;
+using OpsPilot.AI.Knowledge;
 using OpsPilot.API.Controllers;
 using OpsPilot.Infrastructure.DependencyInjection;
 using OpsPilot.Infrastructure.Persistence;
@@ -179,6 +180,7 @@ public sealed class KnowledgePersistenceTests
             .Build();
 
         builder.Services.AddOpsPilotAI(configuration);
+        builder.Services.AddOpsPilotKnowledgeProcessing(configuration);
         builder.Services.AddOpsPilotInfrastructure(configuration);
         builder.Services.AddControllers()
             .AddApplicationPart(typeof(KnowledgeDatabaseController).Assembly);
@@ -187,6 +189,9 @@ public sealed class KnowledgePersistenceTests
         app.MapControllers();
 
         Assert.NotNull(app.Services.GetRequiredService<ILoggerFactory>());
+        Assert.NotNull(
+            app.Services.GetRequiredService<
+                KnowledgeDocumentProcessingService>());
     }
 
     [Fact]
