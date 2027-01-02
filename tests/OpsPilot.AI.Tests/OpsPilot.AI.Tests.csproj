@@ -19,5 +19,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpsPilot.AI\OpsPilot.AI.csproj" />
     <ProjectReference Include="..\..\src\OpsPilot.API\OpsPilot.API.csproj" />
+    <ProjectReference Include="..\..\src\OpsPilot.Infrastructure\OpsPilot.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

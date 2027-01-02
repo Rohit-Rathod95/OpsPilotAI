@@ -244,3 +244,131 @@ The tests use scripted `IChatClient` responses and fake HTTP handlers. They do
 not call Groq or the internet. Evaluation of natural-language diagnosis quality
 is separate and live; passing unit tests does not guarantee prompt-injection
 resistance or diagnosis accuracy.
+
+## M5.2 PostgreSQL knowledge persistence foundation
+
+`OpsPilot.Infrastructure` owns PostgreSQL persistence, EF Core mappings,
+migrations, and the `OpsPilotDbContext`. The API depends on Infrastructure;
+Infrastructure does not depend on the API or AI projects. This milestone adds
+only the schema and persistence foundation; ingestion, chunking, retrieval, and
+agent integration are not included.
+
+The context maps `KnowledgeDocument` and `KnowledgeChunk` to the private
+`opspilot` schema. Embeddings use pgvector's `extensions.vector(1024)` type.
+Supabase's `vector` extension must already be enabled in the `extensions`
+schema before applying the migration. The initial migration deliberately does
+not create or drop this shared extension. Migration history is stored in
+`opspilot.__ef_migrations_history`; the migration enables RLS on both knowledge
+tables without adding policies or grants. No migrations run automatically at
+API startup.
+
+### Supabase setup and secrets
+
+1. In the Supabase Dashboard for a dedicated development project, enable the
+   `vector` database extension and verify its schema is `extensions`.
+2. Keep `opspilot` out of the Supabase Data API exposed schemas list. Do not
+   grant `PUBLIC`, `anon`, or `authenticated` access to it.
+3. Configure the API's local .NET User Secrets with an Npgsql connection
+   string:
+
+   ```bash
+   dotnet user-secrets set "ConnectionStrings:OpsPilotDb" "Host=db.<project-ref>.supabase.co;Port=5432;Database=postgres;Username=postgres;Password=<development-password>;SSL Mode=VerifyFull" --project src/OpsPilot.API/OpsPilot.API.csproj
+   ```
+
+   PostgreSQL connection URIs are also accepted. Values remain server-side.
+   The Infrastructure registration enforces certificate-verified TLS
+   (`SSL Mode=VerifyFull`), with a 10-second connection timeout and a
+   15-second command timeout. Install or configure the trusted root certificate
+   if the host's trust store cannot validate the Supabase certificate; do not
+   disable certificate validation.
+
+The migration credential is a development/deployment credential with the
+privileges needed to create and own the private schema, tables, indexes, RLS
+settings, and migration history. Do not use it as the API's long-lived runtime
+credential. A future runtime credential should be a separate least-privilege
+PostgreSQL role with only the required schema `USAGE` and table operations.
+PostgreSQL role privileges and RLS are separate controls: RLS is enabled with
+no policies, so non-owner roles have no row access until narrowly scoped
+policies are intentionally added. Table owners can bypass RLS unless
+`FORCE ROW LEVEL SECURITY` is enabled; PostgreSQL administrators/superusers
+can bypass it. RLS does not constrain a database administrator.
+
+### Packages and EF tooling
+
+Pinned stable versions in `OpsPilot.Infrastructure`:
+
+| Package | Version | Compatibility note |
+| --- | --- | --- |
+| `Microsoft.EntityFrameworkCore` | `10.0.16` | EF Core 10 |
+| `Microsoft.EntityFrameworkCore.Relational` | `10.0.16` | Explicitly aligned with EF Core |
+| `Microsoft.EntityFrameworkCore.Design` | `10.0.16` | Design-time tooling; private asset |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | `10.0.4` | NuGet metadata requires EF Core 10.0.15 or later |
+| `Pgvector.EntityFrameworkCore` | `0.3.0` | Its upstream README lists EF Core 9, 10, and 11 support |
+
+`Microsoft.EntityFrameworkCore.Design` is also privately referenced by the API
+startup project because `dotnet-ef` requires it there. The repository-local
+tool manifest pins `dotnet-ef` `10.0.16`. Provider configuration uses
+`NpgsqlDbContextOptionsBuilder.UseVector()` and the Npgsql model-builder API
+`HasPostgresExtension("extensions", "vector")`; the schema is the first
+argument to that provider method. The column mapping explicitly uses
+`extensions.vector(1024)` so generated SQL does not rely on `search_path`.
+
+### Apply the migration (Git Bash)
+
+Run these commands from the repository root only against the dedicated
+development database. They do not print or place the connection string in
+command history:
+
+```bash
+dotnet tool restore
+ASPNETCORE_ENVIRONMENT=Development dotnet ef database update \
+  --project src/OpsPilot.Infrastructure/OpsPilot.Infrastructure.csproj \
+  --startup-project src/OpsPilot.API/OpsPilot.API.csproj \
+  --context OpsPilotDbContext
+```
+
+To review a fresh idempotent SQL script before applying it:
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development dotnet ef migrations script --idempotent \
+  --project src/OpsPilot.Infrastructure/OpsPilot.Infrastructure.csproj \
+  --startup-project src/OpsPilot.API/OpsPilot.API.csproj \
+  --context OpsPilotDbContext \
+  --output /tmp/ops-pilot-knowledge-schema.sql
+```
+
+The generated SQL creates `opspilot`, both knowledge tables, their checks and
+indexes, the private migration-history table, and RLS settings. It references
+`extensions.vector(1024)` and does not create/drop the vector extension. No
+remote migration was applied as part of this change.
+
+### Database status and opt-in PostgreSQL verification
+
+Start the API in Development and check the read-only status endpoint:
+
+```bash
+curl --fail-with-body http://localhost:5222/api/knowledge/database/status
+```
+
+It returns only booleans. A `503` indicates the database could not be reached,
+the vector extension is not in `extensions`, or the knowledge tables are
+missing/not RLS-enabled. The endpoint is not exposed outside Development.
+
+Automated tests use EF model metadata and synthetic configuration; they do not
+need Supabase credentials or make external requests. To opt in to the separate
+PostgreSQL integration test, provide a dedicated test database connection
+string interactively, after applying the migration to that test database:
+
+```bash
+read -rsp "Dedicated PostgreSQL test connection string: " OPSPILOT_TEST_CONNECTION_STRING
+echo
+export OPSPILOT_TEST_CONNECTION_STRING
+dotnet test tests/OpsPilot.AI.Tests/OpsPilot.AI.Tests.csproj \
+  --filter "FullyQualifiedName~PostgresKnowledgePersistenceIntegrationTests"
+unset OPSPILOT_TEST_CONNECTION_STRING
+```
+
+That test inserts one document and two synthetic 1024-dimensional vectors,
+reads a vector back, verifies cosine-distance ordering, and deletes its unique
+test document (cascading to its chunks) in a `finally` cleanup. It does not call
+Voyage or consume embedding-provider quota. Do not point it at production data.

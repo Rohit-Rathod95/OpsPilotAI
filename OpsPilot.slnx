@@ -3,6 +3,7 @@
     <Project Path="src/OpsPilot.AI/OpsPilot.AI.csproj" />
     <Project Path="src/OpsPilot.API/OpsPilot.API.csproj" />
     <Project Path="src/OpsPilot.DemoService/OpsPilot.DemoService.csproj" />
+    <Project Path="src/OpsPilot.Infrastructure/OpsPilot.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OpsPilot.AI.Tests/OpsPilot.AI.Tests.csproj" />

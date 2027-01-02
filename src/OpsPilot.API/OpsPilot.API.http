@@ -4,3 +4,9 @@ GET {{OpsPilot.API_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###
+
+### Development-only PostgreSQL / pgvector readiness
+GET {{OpsPilot.API_HostAddress}}/api/knowledge/database/status
+Accept: application/json
+
+###

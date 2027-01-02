@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using OpsPilot.AI.Exceptions;
 using OpsPilot.AI.Embeddings;
+using OpsPilot.Infrastructure.DependencyInjection;
 
 namespace OpsPilot.API.ExceptionHandling;
 
@@ -74,6 +75,13 @@ public sealed class GlobalExceptionHandler
             statusCode = StatusCodes.Status400BadRequest;
             title = "Invalid embedding request";
             detail = requestException.Message;
+        }
+        else if (exception is DatabaseConfigurationException)
+        {
+            statusCode = StatusCodes.Status503ServiceUnavailable;
+            title = "Database not configured";
+            detail =
+                "Configure ConnectionStrings:OpsPilotDb to use database features.";
         }
 
         _logger.LogWarning(
